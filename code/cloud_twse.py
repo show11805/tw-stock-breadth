@@ -150,7 +150,7 @@ keys = sorted(days)
 assert keys[-1] == END, "上市最後交易日不是本日"
 TP = {}  # 上櫃個股（7 日成交金額、收盤、法人）
 tpx = json.load(open(f"{W}/tp_recent.json"))
-def r2(v): return None if v is None else round(v + 0.0, 2)
+def r2(v): return None if v is None else (round(v, 2) or 0.0)
 DR = lambda c: "-DR" in C["nm"].get(c, "")
 def breadth(nt=20):
     last = days[END]; codes = [c for c in last if not DR(c)]; T = len(keys)
@@ -193,7 +193,12 @@ tai = stat([taiex[k] for k in keys])
 top = sorted(((v[0], c) for c, v in days[END].items() if v[0] and not DR(c)), reverse=True)[:6]
 top = [dict(stat(ser(c)), code=c, name=C["nm"][c], mkt="上市") for v, c in top]
 ts = ser("2330"); l240 = keys[-240:]
-hi = max(((days[k]["2330"][0], k) for k in l240 if "2330" in days[k])); lo = min(((days[k]["2330"][0], k) for k in l240 if "2330" in days[k]))
+hi = lo = None
+for k in l240:
+    if "2330" not in days[k]: continue
+    v = days[k]["2330"][0]
+    if hi is None or v > hi[0]: hi = (v, k)
+    if lo is None or v < lo[0]: lo = (v, k)
 def twamt(k): return sum(v[1] or 0 for v in days[k].values())
 recent = []
 for i in range(len(keys) - 10, len(keys)):
@@ -235,7 +240,7 @@ def agg(codes):
             if ls is None or s["net"][3] < ls[0]: ls = [s["net"][3], s["nm"]]
     sh0, sh5, sh1 = T0 / M0 * 100, S5 / MS5 * 100, T1 / M1 * 100
     return {"n": n, "T0": r2(T0 / 1e8), "A5": r2(S5 / 5 / 1e8), "T1": r2(T1 / 1e8), "sh0": round(sh0, 3), "sh5": round(sh5, 3), "sh1": round(sh1, 3),
-            "d": round(sh0 - sh5, 3), "flow": r2((sh0 - sh5) / 100 * M0 / 1e8), "dd": round(sh0 - sh1, 3), "flow1": r2((sh0 - sh1) / 100 * M0 / 1e8),
+            "d": round(sh0 - sh5, 3) or 0.0, "flow": r2((sh0 - sh5) / 100 * M0 / 1e8), "dd": round(sh0 - sh1, 3), "flow1": r2((sh0 - sh1) / 100 * M0 / 1e8),
             "chg": r2(sc / nc) if nc else None, "up": up, "dn": dn, "fi": r2(inst[0]), "tr": r2(inst[1]), "de": r2(inst[2]), "inst": r2(inst[3]),
             "ip": r2(inst[3] / (T0 / 1e8) * 100) if T0 else 0, "lead_buy": [r2(lb[0]), lb[1]] if lb and lb[0] > 0 else None,
             "lead_sell": [r2(ls[0]), ls[1]] if ls and ls[0] < 0 else None}
