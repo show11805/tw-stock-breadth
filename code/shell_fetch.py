@@ -143,9 +143,12 @@ assert otc[-1][0].replace("/", "") == END, "櫃買指數最新日期不是本日
 otc_s = stat(oser)
 
 # 4) 上市市值權重（台積電），用公開資料平台：當日全部上市收盤 + 已發行股數
-sda = get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
-co = get("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
 roc = f"{int(END[:4]) - 1911}{END[4:]}"
+for i in range(13):  # 公開資料平台可能晚一點才更新到本日，最多等 1 小時
+    sda = get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+    if sda and sda[0].get("Date") == roc: break
+    time.sleep(300)
+co = get("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
 assert sda[0]["Date"] == roc, f"上市全部收盤資料日期 {sda[0]['Date']} 不是本日"
 shares = {r["公司代號"].strip(): num(r["已發行普通股數或TDR原股發行股數"]) or 0 for r in co}
 mc0 = mc1 = 0; t0 = t1 = 0
