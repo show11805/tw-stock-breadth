@@ -72,6 +72,7 @@ h1{font-family:var(--font-display);font-weight:900;font-size:2.3rem;line-height:
 .cols i.hot{background:var(--up)}
 .cols i.last{outline:2px solid var(--hot);opacity:1}
 .cols i.nil{background:transparent}
+.spark-foot{display:flex;justify-content:space-between;gap:.4rem;font-size:.78rem;color:var(--muted);font-family:"IBM Plex Mono","Noto Sans TC",monospace}
 .cards{display:flex;flex-direction:column;gap:.8rem}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.9rem 1.1rem;display:flex;flex-direction:column;gap:.6rem;min-width:0}
 .card-head{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem 1rem;flex-wrap:wrap}

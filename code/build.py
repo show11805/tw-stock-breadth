@@ -49,7 +49,8 @@ def trend_block(mk):
         first = next(v for v in s if v is not None)
         chg = s[-1] - first
         cards.append(f'''<div class="spark"><div class="spark-head"><span>{n} 日線</span><span class="num">{s[-1]:.1f}%<small class="{cls(chg)}"> {chg:+.1f}</small></span></div>
-<div class="cols" role="img" aria-label="{mk} {n} 日線之上比例，近 20 個交易日由 {first:.1f}% 變為 {s[-1]:.1f}%"><span class="mid"></span>{''.join(bars)}</div></div>''')
+<div class="cols" role="img" aria-label="{mk} {n} 日線之上比例，近 20 個交易日由 {first:.1f}% 變為 {s[-1]:.1f}%"><span class="mid"></span>{''.join(bars)}</div>
+<div class="spark-foot"><span>起算 {md(dates[0])}</span><span>最新 {md(dates[-1])}</span></div></div>''')
     return f'<h3>{mk}（{md(dates[0])}–{md(dates[-1])}）</h3><div class="sparks">' + "\n".join(cards) + "</div>"
 
 def ma_table(obj, label):
