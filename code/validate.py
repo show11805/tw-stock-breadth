@@ -3,7 +3,7 @@
 用法：python3 validate.py 工作資料夾 ；全部通過印出 ALL OK，否則以結束碼 1 離開。"""
 import sys, json, os
 W = sys.argv[1]
-R = json.load(open(f"{W}/result.json")); F = json.load(open(f"{W}/flows.json")); T = json.load(open(f"{W}/tsmc.json"))
+R = json.load(open(f"{W}/result.json")); F = json.load(open(f"{W}/flows_v2.json")); T = json.load(open(f"{W}/tsmc.json"))
 err = []
 if not (900 <= R["tw_n"] <= 1300): err.append(f"上市檔數異常 {R['tw_n']}")
 if not (700 <= R["tp_n"] <= 1100): err.append(f"上櫃檔數異常 {R['tp_n']}")

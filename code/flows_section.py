@@ -87,7 +87,7 @@ def section():
                 f'前五日合計 {r["sh5"]:.2f}%→今日 {r["sh0"]:.2f}%・成交額 {r["T0"]:,.1f} 億（較昨日 <span class="{cls(r["dT"])}">{r["dT"]:+,.1f}</span>）・平均漲跌 <span class="{cls(r["chg"])}">{r["chg"]:+.2f}%</span>・法人估計 <span class="{cls(r["inst"])}">{r["inst"]:+,.1f} 億</span>・最大個股 {lead_txt(r, False)}',
                 pp(r["dp5"]), r["dp5"])
 
-    dom_list = sorted(DOM.items(), key=lambda x: -x[1]["rows"])
+    dom_list = sorted(DOM.items(), key=lambda x: (-x[1]["rows"], x[0]))
     dom_txt = "、".join(f'{e(v["nm"])}（{v["rows"]} 列）' for c, v in dom_list if v["rows"] >= 3)
     dom_note = (f'<div class="note"><strong>同一檔個股主導多個榜單：</strong>{dom_txt}。同一家公司可同時屬於多個次產業，'
                 f'它的買賣超會同時出現在這些榜單；標示「同檔×N」的列，數字主要是同一筆買賣，不代表這些產業同步轉向。</div>') if dom_txt else ""

@@ -19,10 +19,10 @@ R = dict(date=tw["date"], ndays_tw=tw["ndays"], ndays_tp=tp["ndays"], first_tw=t
          trend_dates=tw["trendDates"], trend={"上市": tw["trend"], "上櫃": tp["trend"]})
 json.dump(R, open(f"{W}/result.json", "w"), ensure_ascii=False)
 
-F = B["flows"]; F["dates"] = SH["tp_dates"][-7:]
-json.dump(F, open(f"{W}/flows.json", "w"), ensure_ascii=False)
-json.dump({"top": F["si_top"], "bot": F["si_bot"]}, open(f"{W}/seg_inst.json", "w"), ensure_ascii=False)
-json.dump({"nsegs": F["nsegs"], "inflow": F["st_in"], "outflow": F["st_out"]}, open(f"{W}/seg_browser.json", "w"), ensure_ascii=False)
+# 電腦版備援：瀏覽器結果內含新版明細與交易日，拆成獨立檔（雲端版由 cloud_twse.py 直接寫出）
+if "flows_v2" in B:
+    json.dump(B["flows_v2"], open(f"{W}/flows_v2.json", "w"), ensure_ascii=False)
+    json.dump(B["dates_check"], open(f"{W}/dates_check.json", "w"), ensure_ascii=False)
 
 T = B["tsmc"]; w = SH["weight"]
 pct = T["st"]["close"] / T["st"]["prev"] - 1
