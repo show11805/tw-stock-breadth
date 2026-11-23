@@ -22,8 +22,13 @@ def getj(url, tries=3, wait=20):
         try: return json.loads(curl(url))
         except Exception: time.sleep(wait)
     return None
+LOCAL = os.environ.get("LOCAL")  # 電腦版：瀏覽器抓好的證交所資料資料夾（MI_日期.json、T86_日期.json），有設定就不連主網站
 def twse(url, minutes=60):
-    """證交所主網站：被擋時每 5 分鐘重試，最多 minutes 分鐘。"""
+    """證交所主網站：被擋時每 5 分鐘重試，最多 minutes 分鐘。電腦版改讀 LOCAL 資料夾。"""
+    if LOCAL:
+        d = re.search(r"date=(\d{8})", url).group(1)
+        fn = f"{LOCAL}/{'T86' if 'T86' in url else 'MI'}_{d}.json"
+        return json.load(open(fn)) if os.path.exists(fn) else None
     t0 = time.time()
     while True:
         j = getj("https://www.twse.com.tw" + url, tries=1)
@@ -77,25 +82,33 @@ if MODE == "backfill":
 if missing and not os.environ.get("SKIPMISS"):
     bye(6, "FAIL 歷史尚未補齊，尚缺 %d 日" % len(missing))
 
-# ---------- 本日：公開資料平台 ----------
+# ---------- 本日：電腦版用瀏覽器抓的證交所收盤；雲端版用公開資料平台 ----------
 roc = f"{int(END[:4]) - 1911}{END[4:]}"
-sda = None
-for i in range(12):  # 最多等 1 小時，等公開資料平台更新到本日
-    sda = getj("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
-    if sda and sda[0].get("Date") == roc: break
-    print("公開資料平台尚未更新到本日，5 分鐘後重試", flush=True); time.sleep(300)
-if not (sda and sda[0].get("Date") == roc): bye(5, "FAIL 上市當日收盤")
-px = {}; nm = {}
-for r in sda:
-    c = r["Code"].strip()
-    if PAT.match(c):
-        px[c] = [num(r["ClosingPrice"]), num(r["TradeValue"]) or 0]; nm[c] = r["Name"].strip()
-        if c == "2330": vol[END] = num(r["TradeVolume"])
-days[END] = px; C["nm"].update(nm)
-mi = getj("https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX")
-tx = [x for x in (mi or []) if x.get("指數") == "發行量加權股價指數" and x.get("日期") == roc]
-if not tx: bye(5, "FAIL 加權指數")
-taiex[END] = num(tx[0]["收盤指數"])
+if LOCAL:
+    fn = f"{LOCAL}/MI_{END}.json"
+    j = json.load(open(fn)) if os.path.exists(fn) else {}
+    if j.get("stat") != "OK": bye(5, "FAIL 上市當日收盤")
+    days.pop(END, None); taiex.pop(END, None)
+    p, nm = parse_mi(j, END); days[END] = p; C["nm"].update(nm)
+    if END not in taiex: bye(5, "FAIL 加權指數")
+else:
+    sda = None
+    for i in range(12):  # 最多等 1 小時，等公開資料平台更新到本日
+        sda = getj("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+        if sda and sda[0].get("Date") == roc: break
+        print("公開資料平台尚未更新到本日，5 分鐘後重試", flush=True); time.sleep(300)
+    if not (sda and sda[0].get("Date") == roc): bye(5, "FAIL 上市當日收盤")
+    px = {}; nm = {}
+    for r in sda:
+        c = r["Code"].strip()
+        if PAT.match(c):
+            px[c] = [num(r["ClosingPrice"]), num(r["TradeValue"]) or 0]; nm[c] = r["Name"].strip()
+            if c == "2330": vol[END] = num(r["TradeVolume"])
+    days[END] = px; C["nm"].update(nm)
+    mi = getj("https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX")
+    tx = [x for x in (mi or []) if x.get("指數") == "發行量加權股價指數" and x.get("日期") == roc]
+    if not tx: bye(5, "FAIL 加權指數")
+    taiex[END] = num(tx[0]["收盤指數"])
 
 # ---------- 三大法人（主網站，最近 6 日，只缺的才抓） ----------
 for d in DATES[-6:]:

@@ -52,21 +52,46 @@ if not (j.get("tables") and j["tables"][0].get("data")):
     print("HOLIDAY")
     sys.exit(3)
 
-# 2) 櫃買歷史（約 430 個日曆天）
+# 2) 櫃買歷史（約 430 個日曆天）。環境變數 TPEXCACHE＝精簡歷史檔（.json.gz），有的日子直接讀，只抓缺的，結束時寫回。
+import gzip
+TC = os.environ.get("TPEXCACHE")
+CC = {"days": {}, "closed": [], "names": {}}
+if TC and os.path.exists(TC):
+    CC = json.load(gzip.open(TC, "rt", encoding="utf-8"))
+closed = set(CC["closed"])
 days = []
 d = end - datetime.timedelta(days=430)
 while d <= end:
-    if d.weekday() < 5:
-        j = tpex_day(d)
-        t = j.get("tables") or []
-        if t and t[0].get("data"):
-            px, amt, nm = {}, {}, {}
-            for r in t[0]["data"]:
-                c = r[0].strip()
-                if PAT.match(c):
-                    px[c] = num(r[2]); amt[c] = num(r[8]) or 0; nm[c] = r[1].strip()
-            days.append({"date": f"{d:%Y%m%d}", "px": px, "amt": amt, "nm": nm})
+    ds = f"{d:%Y%m%d}"
+    if d.weekday() < 5 and ds not in closed:
+        if ds in CC["days"] and ds != END:
+            px = {c: v[0] for c, v in CC["days"][ds].items()}; amt = {c: v[1] for c, v in CC["days"][ds].items()}
+            days.append({"date": ds, "px": px, "amt": amt, "nm": CC["names"]})
+        else:
+            j = tpex_day(d)
+            t = j.get("tables") or []
+            if t and t[0].get("data"):
+                px, amt, nm = {}, {}, {}
+                for r in t[0]["data"]:
+                    c = r[0].strip()
+                    if PAT.match(c):
+                        px[c] = num(r[2]); amt[c] = num(r[8]) or 0; nm[c] = r[1].strip()
+                days.append({"date": ds, "px": px, "amt": amt, "nm": nm})
+                CC["days"][ds] = {c: [px[c], amt[c]] for c in px}; CC["names"].update(nm)
+            elif ds != END:
+                closed.add(ds)
     d += datetime.timedelta(days=1)
+for dd in days:
+    if dd["nm"] is not CC["names"]:
+        CC["names"].update(dd["nm"])
+for dd in days:
+    dd["nm"] = CC["names"] if dd["date"] != END else {**CC["names"], **dd["nm"]}
+if TC:
+    lo = f"{end - datetime.timedelta(days=440):%Y%m%d}"
+    CC["days"] = {k: v for k, v in CC["days"].items() if k >= lo}
+    CC["closed"] = sorted(x for x in closed if x >= lo)
+    with gzip.open(TC, "wt", encoding="utf-8") as f:
+        json.dump(CC, f, ensure_ascii=False, separators=(",", ":"))
 
 
 def breadth(days, ntrend=20):
@@ -143,26 +168,29 @@ assert otc[-1][0].replace("/", "") == END, "櫃買指數最新日期不是本日
 otc_s = stat(oser)
 
 # 4) 上市市值權重（台積電），用公開資料平台：當日全部上市收盤 + 已發行股數
-roc = f"{int(END[:4]) - 1911}{END[4:]}"
-for i in range(13):  # 公開資料平台可能晚一點才更新到本日，最多等 1 小時
-    sda = get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
-    if sda and sda[0].get("Date") == roc: break
-    time.sleep(300)
-co = get("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
-assert sda[0]["Date"] == roc, f"上市全部收盤資料日期 {sda[0]['Date']} 不是本日"
-shares = {r["公司代號"].strip(): num(r["已發行普通股數或TDR原股發行股數"]) or 0 for r in co}
-mc0 = mc1 = 0; t0 = t1 = 0
-for r in sda:
-    c = r["Code"].strip()
-    if not PAT.match(c) or c not in shares:
-        continue
-    cl = num(r["ClosingPrice"]); ch = num(r["Change"]) or 0
-    if not cl:
-        continue
-    mc0 += shares[c] * cl; mc1 += shares[c] * (cl - ch)
-    if c == "2330":
-        t0, t1 = shares[c] * cl, shares[c] * (cl - ch)
-weight = {"w0": round(t0 / mc0 * 100, 2), "w1": round(t1 / mc1 * 100, 2), "mcap": round(t0 / 1e12, 2)}
+if os.environ.get("PC"):  # 電腦版：權重改由 pc_weight.py 用瀏覽器抓的證交所收盤計算
+    weight = None
+else:
+    roc = f"{int(END[:4]) - 1911}{END[4:]}"
+    for i in range(13):  # 公開資料平台可能晚一點才更新到本日，最多等 1 小時
+        sda = get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+        if sda and sda[0].get("Date") == roc: break
+        time.sleep(300)
+    co = get("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
+    assert sda[0]["Date"] == roc, f"上市全部收盤資料日期 {sda[0]['Date']} 不是本日"
+    shares = {r["公司代號"].strip(): num(r["已發行普通股數或TDR原股發行股數"]) or 0 for r in co}
+    mc0 = mc1 = 0; t0 = t1 = 0
+    for r in sda:
+        c = r["Code"].strip()
+        if not PAT.match(c) or c not in shares:
+            continue
+        cl = num(r["ClosingPrice"]); ch = num(r["Change"]) or 0
+        if not cl:
+            continue
+        mc0 += shares[c] * cl; mc1 += shares[c] * (cl - ch)
+        if c == "2330":
+            t0, t1 = shares[c] * cl, shares[c] * (cl - ch)
+    weight = {"w0": round(t0 / mc0 * 100, 2), "w1": round(t1 / mc1 * 100, 2), "mcap": round(t0 / 1e12, 2)}
 
 # 5) 上櫃最近 7 個交易日個股資料（雲端版用）：成交金額、收盤、產業別、本日三大法人
 D7 = [x["date"] for x in days[-7:]]
