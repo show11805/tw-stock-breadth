@@ -79,27 +79,31 @@ if missing and not os.environ.get("SKIPMISS"):
 
 # ---------- 本日：公開資料平台 ----------
 roc = f"{int(END[:4]) - 1911}{END[4:]}"
-sda = None
-for i in range(12):  # 最多等 1 小時，等公開資料平台更新到本日
+# 同一交易日重跑（或用既有資料重產）：快取已有本日收盤、成交金額、加權指數與三大法人時直接沿用，不重抓也不重複寫入
+REUSE = END in days and any(v[1] for v in days[END].values()) and END in taiex and END in t86 and len(t86[END]) > 500
+if REUSE: print("沿用快取中的本日資料", END, flush=True)
+sda = None if not REUSE else []
+for i in (range(12) if not REUSE else []):  # 最多等 1 小時，等公開資料平台更新到本日
     sda = getj("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
     if sda and sda[0].get("Date") == roc: break
     print("公開資料平台尚未更新到本日，5 分鐘後重試", flush=True); time.sleep(300)
-if not (sda and sda[0].get("Date") == roc): bye(5, "FAIL 上市當日收盤")
+if not REUSE and not (sda and sda[0].get("Date") == roc): bye(5, "FAIL 上市當日收盤")
 px = {}; nm = {}
 for r in sda:
     c = r["Code"].strip()
     if PAT.match(c):
         px[c] = [num(r["ClosingPrice"]), num(r["TradeValue"]) or 0]; nm[c] = r["Name"].strip()
         if c == "2330": vol[END] = num(r["TradeVolume"])
-days[END] = px; C["nm"].update(nm)
-mi = getj("https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX")
-tx = [x for x in (mi or []) if x.get("指數") == "發行量加權股價指數" and x.get("日期") == roc]
-if not tx: bye(5, "FAIL 加權指數")
-taiex[END] = num(tx[0]["收盤指數"])
+if not REUSE:
+    days[END] = px; C["nm"].update(nm)
+    mi = getj("https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX")
+    tx = [x for x in (mi or []) if x.get("指數") == "發行量加權股價指數" and x.get("日期") == roc]
+    if not tx: bye(5, "FAIL 加權指數")
+    taiex[END] = num(tx[0]["收盤指數"])
 
 # ---------- 三大法人（主網站，最近 6 日，只缺的才抓） ----------
 for d in DATES[-6:]:
-    if d in t86 and d != END: continue
+    if d in t86 and (d != END or REUSE): continue
     j = twse(f"/rwd/zh/fund/T86?date={d}&selectType=ALLBUT0999&response=json", minutes=90 if d == END else 60)
     if j is None or j.get("stat") != "OK":
         bye(4, "FAIL 三大法人 " + d)
@@ -260,4 +264,9 @@ res = {"tw": tw, "taiex": tai, "top": top, "tsmc": tsmc, "flows": {"M0": r2(M0 /
        "nsegs": len(segs), "si_top": [SIrow(s) for s in byI[:15]], "si_bot": [SIrow(s) for s in byI[-15:][::-1]],
        "st_in": [STrow(s) for s in byF[:15]], "st_out": [STrow(s) for s in byF[-15:][::-1]], "sbuy": st[:8], "ssell": st[-8:][::-1]}}
 json.dump(res, open(f"{W}/browser_result.json", "w"), ensure_ascii=False)
+# 新版資金流向明細（個股層級，供 groups.py 計算與驗收）
+import groups
+json.dump({"D": D, "allx": allx, "M": M}, open(f"{W}/stocks.json", "w"), ensure_ascii=False)
+json.dump(groups.compute(allx, D, M), open(f"{W}/flows_v2.json", "w"), ensure_ascii=False)
+json.dump({"twse_end": keys[-1], "t86_end": max(t86), "tpex_end": TPD[-1], "taiex_end": max(taiex)}, open(f"{W}/dates_check.json", "w"))
 print("OK 雲端上市資料", END, "上市", tw["n"], "檔，歷史", tw["ndays"], "日，次產業", len(segs))

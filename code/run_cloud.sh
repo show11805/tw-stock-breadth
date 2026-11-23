@@ -23,5 +23,5 @@ case $rc in
   6) echo "RESULT=FALLBACK:上市歷史快取尚未補齊"; exit 0;;
   *) echo "RESULT=FALLBACK:上市資料抓取失敗"; exit 0;;
 esac
-python3 code/adapt.py $W && RPT=$W python3 code/build.py && python3 code/validate.py $W | tee $W/validate.log
+python3 code/adapt.py $W && RPT=$W python3 code/build.py && python3 code/validate.py $W data/twse_cache.txt | tee $W/validate.log
 if grep -q "ALL OK" $W/validate.log; then echo "RESULT=OK"; else echo "RESULT=FALLBACK:網頁檢查未通過"; fi
