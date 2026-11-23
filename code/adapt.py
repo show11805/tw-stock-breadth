@@ -19,10 +19,10 @@ R = dict(date=tw["date"], ndays_tw=tw["ndays"], ndays_tp=tp["ndays"], first_tw=t
          trend_dates=tw["trendDates"], trend={"上市": tw["trend"], "上櫃": tp["trend"]})
 json.dump(R, open(f"{W}/result.json", "w"), ensure_ascii=False)
 
-# 電腦版備援：瀏覽器結果內含新版明細與交易日，拆成獨立檔（雲端版由 cloud_twse.py 直接寫出）
-if "flows_v2" in B:
-    json.dump(B["flows_v2"], open(f"{W}/flows_v2.json", "w"), ensure_ascii=False)
-    json.dump(B["dates_check"], open(f"{W}/dates_check.json", "w"), ensure_ascii=False)
+F = B["flows"]; F["dates"] = SH["tp_dates"][-7:]
+json.dump(F, open(f"{W}/flows.json", "w"), ensure_ascii=False)
+json.dump({"top": F["si_top"], "bot": F["si_bot"]}, open(f"{W}/seg_inst.json", "w"), ensure_ascii=False)
+json.dump({"nsegs": F["nsegs"], "inflow": F["st_in"], "outflow": F["st_out"]}, open(f"{W}/seg_browser.json", "w"), ensure_ascii=False)
 
 T = B["tsmc"]; w = SH["weight"]
 pct = T["st"]["close"] / T["st"]["prev"] - 1
@@ -37,72 +37,46 @@ for v in reversed(fs):
 T["fstreak"] = f"外資近 {run} 日連續{'買超' if sign > 0 else '賣超'}" + ("（本頁只看最近 6 日）" if run == 6 else "")
 json.dump(T, open(f"{W}/tsmc.json", "w"), ensure_ascii=False)
 
-# ---------- 首頁三句話（規則式，全部數字取自程式計算） ----------
-F2 = json.load(open(f"{W}/flows_v2.json"))
-assert F2["dates"][-1] == R["date"], "資金流向明細日期與本日不一致"
+# ---------- 規則式結論 ----------
 d = R["date"]; ti, ot = B["taiex"], SH["otc"]
 tch, oc = ti["close"] - ti["prev"], ot["close"] - ot["prev"]
-def pp(x): return f"{x:+.1f} 個百分點" if round(x, 1) else "持平"
-def amt(x): return f"{x:+,.2f} 億元"
-def span(x, t): return f'<span class="{"up" if x > 0 else "down" if x < 0 else ""}">{t}</span>'
-lead = (f"{md(d)} 收盤：加權指數 {ti['close']:,.2f} 點（{span(tch, f'{sg(tch)} 點，{sg(tch/ti['prev']*100)}%')}），"
-        f"櫃買指數 {ot['close']:,.2f} 點（{span(oc, f'{sg(oc)} 點，{sg(oc/ot['prev']*100)}%')}）。")
-# 第一句：廣度
-adv = F2["adv"]
-def br(mk, o):
-    t20 = o["trend"]["20"]; t5 = o["trend"]["5"]
-    return t20[-1], t20[-1] - t20[-2], t5[-1], t5[-1] - t5[-2], t20[-2]
-a20, d20, a5, d5, p20 = br("上市", tw); b20, e20, b5, e5, q20 = br("上櫃", tp)
-down = tch < 0
-wa = adv["上市"]; wb = adv["上櫃"]
-if down:
-    s1 = f"<strong>跌勢很廣：</strong>當日有成交可比較的股票中，上市 {wa['n']:,} 檔有 {wa['dn']:,} 檔下跌（{wa['dn']/wa['n']*100:.1f}%），上櫃 {wb['n']:,} 檔有 {wb['dn']:,} 檔下跌（{wb['dn']/wb['n']*100:.1f}%）。" if max(wa['dn']/wa['n'], wb['dn']/wb['n']) >= .6 else \
-         f"<strong>跌勢範圍：</strong>上市 {wa['dn']:,} 檔下跌、{wa['up']:,} 檔上漲；上櫃 {wb['dn']:,} 檔下跌、{wb['up']:,} 檔上漲。"
+def zone(p):
+    return "極端偏弱" if p < 10 else "偏弱" if p < 30 else "中性" if p < 70 else "偏強" if p < 90 else "極端偏強"
+cnt = lambda o: sum(1 for n in MAS if o[n] and o[n]["above"])
+lead = (f"<strong>{md(d)} 收盤，上市股票有 {tw['now']['5']['pct']:.1f}% 站上 5 日線、{tw['now']['20']['pct']:.1f}% 站上 20 日線、{tw['now']['240']['pct']:.1f}% 站上 240 日線；"
+        f"上櫃分別是 {tp['now']['5']['pct']:.1f}%、{tp['now']['20']['pct']:.1f}%、{tp['now']['240']['pct']:.1f}%。</strong>"
+        f"加權指數收 {ti['close']:,.2f} 點（<span class=\"{'up' if tch>0 else 'down'}\">{sg(tch)} 點，{sg(tch/ti['prev']*100)}%</span>），站上 {cnt(ti)}／6 條均線；"
+        f"櫃買指數收 {ot['close']:,.2f} 點（<span class=\"{'up' if oc>0 else 'down'}\">{sg(oc)} 點，{sg(oc/ot['prev']*100)}%</span>），站上 {cnt(ot)}／6 條均線。")
+pts = []
+lo = min(MAS, key=lambda n: tw["now"][n]["pct"]); hi = max(MAS, key=lambda n: tw["now"][n]["pct"])
+pts.append(f"<strong>上市多空廣度屬於「{zone(tw['now']['20']['pct'])}」。</strong>六條均線中，站上比例最高的是 {hi} 日線（{tw['now'][hi]['pct']:.1f}%），最低的是 {lo} 日線（{tw['now'][lo]['pct']:.1f}%）；上櫃 20 日線之上 {tp['now']['20']['pct']:.1f}%，屬於「{zone(tp['now']['20']['pct'])}」。")
+t0, t1 = tw["trend"]["240"][0], tw["trend"]["240"][-1]; p0, p1 = tw["trend"]["20"][0], tw["trend"]["20"][-1]
+pts.append(f"<strong>近 20 個交易日的變化：</strong>上市 240 日線之上比例由 {md(tw['trendDates'][0])} 的 {t0:.1f}% 變為 {t1:.1f}%（{sg(t1-t0,1)} 個百分點），20 日線之上由 {p0:.1f}% 變為 {p1:.1f}%（{sg(p1-p0,1)} 個百分點）；上櫃 240 日線之上由 {tp['trend']['240'][0]:.1f}% 變為 {tp['trend']['240'][-1]:.1f}%。")
+pts.append(f"<strong>大盤與均線的距離：</strong>加權指數與 240 日線乖離 {sg(ti['240']['dev'])}%、與 20 日線乖離 {sg(ti['20']['dev'])}%；櫃買指數與 240 日線乖離 {sg(ot['240']['dev'])}%、與 20 日線乖離 {sg(ot['20']['dev'])}%。")
+k1, k2 = allk[0], allk[1]
+def kp(k):
+    ch = k["close"] - k["prev"]
+    return f"{k['name']}（{k['mkt']}）收 {k['close']:,.0f} 元（{sg(ch/k['prev']*100)}%），站上 {cnt(k)}／6 條均線"
+pts.append(f"<strong>股王、股后：</strong>股王{kp(k1)}；股后{kp(k2)}。")
+ind = F["ind"]; it = F["inst_tot"]
+b3 = "、".join(f"{r['k']}（{sg(r['inst'])} 億）" for r in ind[:3] if r["inst"] > 0) or "無"
+s3 = "、".join(f"{r['k']}（{sg(r['inst'])} 億）" for r in ind[::-1][:3] if r["inst"] < 0) or "無"
+pts.append(f"<strong>法人資金：</strong>三大法人合計 {sg(it[3])} 億元（外資 {sg(it[0])}、投信 {sg(it[1])}、自營商 {sg(it[2])}）。買超最多的產業是 {b3}；賣超最多的是 {s3}。次產業買超第一是「{F['si_top'][0][0].split('｜')[1]}」（{sg(F['si_top'][0][5])} 億），賣超第一是「{F['si_bot'][0][0].split('｜')[1]}」（{sg(F['si_bot'][0][5])} 億）。")
+fi = sorted(ind, key=lambda r: -r["flow1"])
+pts.append(f"<strong>全市場成交資金（和前一交易日比）：</strong>流進最多的是 {fi[0]['k']}（{sg(fi[0]['flow1'],1)} 億，比重 {fi[0]['sh1']:.2f}%→{fi[0]['sh0']:.2f}%），流出最多的是 {fi[-1]['k']}（{sg(fi[-1]['flow1'],1)} 億，比重 {fi[-1]['sh1']:.2f}%→{fi[-1]['sh0']:.2f}%）。全市場成交 {F['M0']:,.0f} 億元，前一交易日 {F['M1']:,.0f} 億元。")
+ts = T["st"]; tchg = ts["close"] - ts["prev"]
+pts.append(f"<strong>台積電：</strong>收 {ts['close']:,.0f} 元（{sg(tchg,0)} 元、{sg(tchg/ts['prev']*100)}%），站上 {cnt(ts)}／6 條均線，距 240 日線 {sg(ts['240']['dev'])}%；以市值權重估算影響加權指數約 {T['contrib']:+,.0f} 點；三大法人 {sg(T['inst'][-1]['amt'][3])} 億元，{T['fstreak']}。")
+p20 = tw["now"]["20"]["pct"]
+if p20 < 10:
+    call = "判讀：站上 20 日線的比例低於 10%，統計上屬於極端偏弱區，常是短線技術反彈的條件，但只代表賣壓集中，不代表底部已確認；可觀察 5 日、10 日線之上比例能否先回到 50% 以上。"
+elif p20 < 30:
+    call = "判讀：多數個股仍在 20 日線之下，市場偏弱；可觀察 20 日線之上比例能否連續回升，以及 240 日線之上比例是否止穩。"
+elif p20 < 70:
+    call = "判讀：站上 20 日線的比例介於三成到七成，多空力道接近；可觀察比例往哪一側突破，以及法人資金集中的產業是否擴散。"
+elif p20 < 90:
+    call = "判讀：多數個股站上 20 日線，市場偏強；可留意短線乖離擴大後的回檔風險。"
 else:
-    s1 = f"<strong>漲勢範圍：</strong>當日有成交可比較的股票中，上市 {wa['n']:,} 檔有 {wa['up']:,} 檔上漲（{wa['up']/wa['n']*100:.1f}%），上櫃 {wb['n']:,} 檔有 {wb['up']:,} 檔上漲（{wb['up']/wb['n']*100:.1f}%）。"
-s1 += f"站上 20 日線的比例，上市 {a20:.1f}%（前一交易日 {p20:.1f}%，{pp(d20)}），上櫃 {b20:.1f}%（前一交易日 {q20:.1f}%，{pp(e20)}）；"
-if d20 > 0 and e20 > 0:
-    s1 += f"兩邊同步改善，{'上市' if d20 >= e20 else '上櫃'}回升較多。"
-elif d20 < 0 and e20 < 0:
-    s1 += f"兩邊同步轉弱，{'上櫃' if e20 > d20 else '上市'}降幅較小。"
-elif d20 > 0 or e20 > 0:
-    s1 += f"{'上市' if d20 > 0 else '上櫃'}先改善，{'上櫃' if d20 > 0 else '上市'}仍{'轉弱' if min(d20, e20) < 0 else '持平'}。"
-else:
-    s1 += "兩邊大致持平。"
-# 第二句：成交集中與實際成交額（只看占全市場成交 1% 以上的產業）
-ind2 = F2["ind"]
-def nm(k): return "其他業" if k == "其他" else k
-conc = sorted([r for r in ind2 if r["sh0"] >= 1], key=lambda r: -r["dp1"])[:2]
-mchg = (F2["M0"] / F2["M1"] - 1) * 100
-r = conc[0]
-s2 = (f"<strong>成交更集中在{nm(r['k'])}：</strong>成交占比 {r['sh1']:.2f}%→{r['sh0']:.2f}%（{r['dp1']:+.2f} 個百分點），"
-      f"實際成交額 {r['T1']:,.0f}→{r['T0']:,.0f} 億元（{r['dT']:+,.2f} 億元）")
-if r["dT"] < 0 < r["dp1"]:
-    s2 += f"；成交額其實減少，是全市場成交額少了 {abs(mchg):.1f}%、其他族群縮得更多，占比才提高"
-s2 += f"。同日法人估計{'買超' if r['inst'] > 0 else '賣超'} {abs(r['inst']):,.2f} 億元"
-if r["flip"]:
-    s2 += (f"，主要是{r['lead'][1]} {r['lead'][2]:+,.2f} 億元；扣除後其餘成分股合計估計"
-           f"{'買超' if r['rest'] > 0 else '賣超'} {abs(r['rest']):,.2f} 億元，方向相反")
-s2 += "。"
-if len(conc) > 1:
-    q = conc[1]
-    s2 += f"其次是{nm(q['k'])}（{q['dp1']:+.2f} 個百分點，成交額 {q['dT']:+,.2f} 億元，法人估計{'買超' if q['inst'] > 0 else '賣超'} {abs(q['inst']):,.2f} 億元）。"
-# 第三句：最值得注意的族群
-avg = F2["avg_all"]
-cand = [x for x in ind2 if x["sh0"] >= 1 and x["chg"] is not None]
-if down:
-    pick = sorted([x for x in cand if x["chg"] > avg and x["inst"] > 0], key=lambda x: -(x["chg"] - avg))[:3]
-    s3 = f"<strong>值得注意：</strong>全市場個股平均跌 {abs(avg):.2f}%，跌幅較小、成交仍占 1% 以上且法人估計買超的有" + \
-         ("、".join(f"{nm(x['k'])}（{'跌' if x['chg'] < 0 else '漲'} {abs(x['chg']):.2f}%，買超 {x['inst']:,.2f} 億元）" for x in pick) if pick else "（今日沒有）") + "。"
-else:
-    pick = sorted([x for x in cand if x["inst"] > 0 and x["dp1"] > 0], key=lambda x: -x["inst"])[:3]
-    s3 = "<strong>值得注意：</strong>成交占比增加且法人估計買超的有" + \
-         ("、".join(f"{nm(x['k'])}（漲跌 {x['chg']:+.2f}%，買超 {x['inst']:,.2f} 億元）" for x in pick) if pick else "（今日沒有）") + "。"
-seg = F2["lists"]["si_top"][0] if F2["lists"]["si_top"] else None
-if seg and seg["inst"] > 0:
-    a_, b_ = seg["k"].split("｜", 1)
-    s3 += f"次產業法人估計買超最多為{b_}（{a_}產業鏈）{seg['inst']:+,.2f} 億元，最大個股{seg['lead'][1]} {seg['lead'][2]:+,.2f} 億元。"
-call = ("本頁只描述當日廣度、成交與法人估計金額的變化，沒有做歷史回測，不推論後續漲跌。法人金額＝買賣超股數 × 當日收盤價（估計），"
-        "統計範圍為上市、上櫃普通股（排除 ETF、ETN、特別股、受益證券、存託憑證）。本頁僅為統計，不構成投資建議。")
-json.dump({"lead": lead, "points": [s1, s2, s3], "callout": call}, open(f"{W}/takeaways.json", "w"), ensure_ascii=False)
-print("adapt OK", R["date"])
+    call = "判讀：站上 20 日線的比例超過 90%，屬於極端偏強區，短線過熱的機率提高。"
+call += "本頁僅為統計，不構成投資建議。"
+json.dump({"lead": lead, "points": pts, "callout": call}, open(f"{W}/takeaways.json", "w"), ensure_ascii=False)
+print("adapt OK", R["date"], len(pts))

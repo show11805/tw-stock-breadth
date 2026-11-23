@@ -32,7 +32,7 @@ def breadth_table():
         a, b = R["tw"][n], R["tp"][n]
         gap = a["pct"] - b["pct"]
         rows.append(f'<tr><td>{n} 日線</td><td class="r num">{a["above"]:,}／{a["total"]:,}</td><td class="r num">{a["pct"]:.2f}%</td>'
-                    f'<td class="r num">{b["above"]:,}／{b["total"]:,}</td><td class="r num">{b["pct"]:.2f}%</td><td class="r num {cls(gap)}">{gap:+.2f} 個百分點</td></tr>')
+                    f'<td class="r num">{b["above"]:,}／{b["total"]:,}</td><td class="r num">{b["pct"]:.2f}%</td><td class="r num {cls(gap)}">{gap:+.2f}</td></tr>')
     return "\n".join(rows)
 
 def trend_block(mk):
@@ -51,30 +51,6 @@ def trend_block(mk):
         cards.append(f'''<div class="spark"><div class="spark-head"><span>{n} 日線</span><span class="num">{s[-1]:.1f}%<small class="{cls(chg)}"> {chg:+.1f}</small></span></div>
 <div class="cols" role="img" aria-label="{mk} {n} 日線之上比例，近 20 個交易日由 {first:.1f}% 變為 {s[-1]:.1f}%"><span class="mid"></span>{''.join(bars)}</div></div>''')
     return f'<h3>{mk}（{md(dates[0])}–{md(dates[-1])}）</h3><div class="sparks">' + "\n".join(cards) + "</div>"
-
-def trend_chart():
-    dates = R["trend_dates"]; n = len(dates)
-    W_, H_, l, r, t, b = 360, 220, 40, 8, 10, 26
-    X = lambda i: l + (W_ - l - r) * i / (n - 1)
-    Y = lambda v: t + (H_ - t - b) * (1 - v / 100)
-    grid = "".join(f'<line x1="{l}" x2="{W_-r}" y1="{Y(g):.1f}" y2="{Y(g):.1f}" class="g{" mid" if g == 50 else ""}"/><text x="{l-6}" y="{Y(g)+4:.1f}" class="ax" text-anchor="end">{g}%</text>' for g in (0, 25, 50, 75, 100))
-    xt = "".join(f'<text x="{X(i):.1f}" y="{H_-6}" class="ax" text-anchor="{an}">{md(dates[i])}</text>' for i, an in ((0, "start"), (n // 2, "middle"), (n - 1, "end")))
-    svgs = []; legends = []
-    for ma in MAS:
-        paths = []
-        for mk, c in (("上市", "tw"), ("上櫃", "tp")):
-            s_ = R["trend"][mk][ma]
-            pts = " ".join(f"{X(i):.1f},{Y(v):.1f}" for i, v in enumerate(s_) if v is not None)
-            paths.append(f'<polyline points="{pts}" class="ln {c}"/><circle cx="{X(n-1):.1f}" cy="{Y(s_[-1]):.1f}" r="4" class="pt {c}"/>')
-        hid = "" if ma == "20" else " hidden"
-        a, b_ = R["trend"]["上市"][ma], R["trend"]["上櫃"][ma]
-        da, db = a[-1] - a[-2], b_[-1] - b_[-2]
-        aria = f"{ma} 日線之上比例：上市由 {a[0]:.1f}% 變為 {a[-1]:.1f}%，上櫃由 {b_[0]:.1f}% 變為 {b_[-1]:.1f}%"
-        svgs.append(f'<svg viewBox="0 0 {W_} {H_}" class="tchart" data-ma="{ma}" role="img" aria-label="{aria}"{hid}>{grid}{xt}{"".join(paths)}</svg>')
-        legends.append(f'<div class="tleg" data-ma="{ma}"{hid}><span><i class="sw tw"></i>上市 <b class="num">{a[-1]:.1f}%</b> <small class="num {cls(da)}">較前一日 {da:+.1f} 個百分點</small></span>'
-                       f'<span><i class="sw tp"></i>上櫃 <b class="num">{b_[-1]:.1f}%</b> <small class="num {cls(db)}">較前一日 {db:+.1f} 個百分點</small></span></div>')
-    btn = "".join(f'<button type="button" data-ma="{ma}" aria-pressed="{"true" if ma == "20" else "false"}">{ma} 日</button>' for ma in MAS)
-    return f'<div class="bars"><div class="mabtn" role="group" aria-label="選擇均線">{btn}</div>{"".join(legends)}{"".join(svgs)}<p class="src">縱軸為站上該均線的家數比例，虛線為 50%；按上方按鈕切換均線。</p></div>'
 
 def ma_table(obj, label):
     rows = []
@@ -127,21 +103,33 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <header class="mast"><div class="mast-top"><span class="edition">{D:%Y-%m-%d}（週{WD[D.weekday()]}）收盤 · 上市 {R["tw_n"]:,} 檔／上櫃 {R["tp_n"]:,} 檔</span>
 <div class="sizer" role="group" aria-label="字級"><span>字級</span><button type="button" data-scale="0.9" aria-pressed="false">小</button><button type="button" data-scale="1" aria-pressed="true">中</button><button type="button" data-scale="1.15" aria-pressed="false">大</button><button type="button" data-scale="1.3" aria-pressed="false">特大</button></div></div>
 <h1>台股均線多空廣度與資金流向</h1>
-<p class="scope">上市、上櫃股票（排除 ETF、ETN、特別股、受益證券、存託憑證）站在 5／10／20／60／120／240 日均線之上的比例，各產業與次產業的成交額、成交占比與法人買賣超（估計），以及加權指數、櫃買指數、價格股王與股后、台積電的均線位置。台股慣例：<span class="up">紅＝線上／漲</span>、<span class="down">綠＝線下／跌</span></p>
+<p class="scope">上市、上櫃股票（排除 ETF、ETN、特別股、受益證券、存託憑證）站在 5／10／20／60／120／240 日均線之上的比例，當日資金流進、流出的產業與次產業，以及加權指數、櫃買指數、價格股王與股后、台積電的均線位置。台股慣例：<span class="up">紅＝線上／漲</span>、<span class="down">綠＝線下／跌</span></p>
 </header>
 
 <section aria-labelledby="s-key"><h2 id="s-key">重點結論</h2>
 <p class="lead">{T["lead"]}</p>
 <ol class="takeaways">{take}</ol>
-<p class="callout small">{T["callout"]}</p></section>
+<p class="callout">{T["callout"]}</p></section>
 
-<section aria-labelledby="s-br"><h2 id="s-br">站上均線比例：上市、上櫃對照 <span class="tag">近 20 個交易日</span></h2>
-{trend_chart()}
-<details class="calc"><summary>計算說明與各均線分母（{md(R["date"])} 收盤）</summary>
-<div class="tbl-wrap"><table><thead><tr><th>均線</th><th class="r">上市 線上／有效家數</th><th class="r">上市比例</th><th class="r">上櫃 線上／有效家數</th><th class="r">上櫃比例</th><th class="r">上市減上櫃</th></tr></thead><tbody>
+<section aria-labelledby="s-br"><h2 id="s-br">站上均線比例 <span class="tag">{md(R["date"])} 收盤</span></h2>
+<div class="stats">
+<div class="stat"><span class="k">上市 20 日線之上</span><span class="v">{R["tw"]["20"]["pct"]:.1f}%</span><span class="d num">{R["tw"]["20"]["above"]:,}／{R["tw"]["20"]["total"]:,} 檔</span></div>
+<div class="stat"><span class="k">上櫃 20 日線之上</span><span class="v">{R["tp"]["20"]["pct"]:.1f}%</span><span class="d num">{R["tp"]["20"]["above"]:,}／{R["tp"]["20"]["total"]:,} 檔</span></div>
+<div class="stat"><span class="k">上市／上櫃 240 日線之上</span><span class="v">{R["tw"]["240"]["pct"]:.1f}%／{R["tp"]["240"]["pct"]:.1f}%</span><span class="d">年線多空分界</span></div>
+</div>
+<div class="bars"><h3>各均線之上的家數比例（%）</h3>
+<div class="legend"><span><i class="sw tw"></i>上市</span><span><i class="sw tp"></i>上櫃</span><span><i class="sw half"></i>50% 參考線</span></div>
+{breadth_bars()}
+</div>
+<div class="tbl-wrap"><table><thead><tr><th>均線</th><th class="r">上市 線上／有效家數</th><th class="r">上市比例</th><th class="r">上櫃 線上／有效家數</th><th class="r">上櫃比例</th><th class="r">上市減上櫃（百分點）</th></tr></thead><tbody>
 {breadth_table()}</tbody></table></div>
-<p class="src">有效家數：最新交易日仍掛牌、且已累積足夠交易日可計算該均線的個股；掛牌未滿 N 日者不列入 N 日線統計，所以各均線的分母不同。收盤價高於均線才算線上；當日無成交沿用前一筆收盤價；均線未還原除權息。比例差以「個百分點」表示。</p>
-</details>
+<p class="src">有效家數：最新交易日仍掛牌、且已累積足夠交易日可計算該均線的個股；掛牌未滿 N 日者不列入 N 日線統計，所以各均線的分母不同。</p>
+</section>
+
+<section aria-labelledby="s-tr"><h2 id="s-tr">近 20 個交易日變化 <span class="tag">每根柱＝當日線上比例</span></h2>
+{trend_block("上市")}
+{trend_block("上櫃")}
+<p class="src">柱高為 0–100%，虛線為 50%；紅柱代表過半個股站上該均線，橘框為最新一日。右上小字為 20 個交易日前到最新一日的變化（百分點）。</p>
 </section>
 
 {flows_section()}
@@ -161,7 +149,7 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <ul class="plain">
 <li>均線：收盤價簡單移動平均（未還原除權息）；收盤價高於均線才算「線上」，等於均線算線下。當日無成交的個股沿用前一筆收盤價。</li>
 <li>個股範圍：證券代號為 4 碼數字且不以 0 開頭的股票（含 KY 股），並排除名稱含「-DR」的臺灣存託憑證；等於排除 ETF（00 開頭）、ETN、特別股、受益證券、權證與存託憑證。</li>
-<li>資金流向：成交額取自每日收盤行情的成交金額；成交占比＝族群成交額 ÷ 全市場成交額（%），兩個占比的差以「個百分點」表示；前五日合計占比＝前 5 個交易日（不含當日）族群成交額合計 ÷ 同期全市場成交額合計。三大法人買賣超用證交所「三大法人買賣超日報」與櫃買中心「三大法人買賣明細」的買賣超股數乘以當日收盤價估計，不是實際成交金額；外資含外資自營商，自營商含避險。</li><li>台積電影響指數點數＝前一日市值權重 × 台積電漲跌幅 × 前一日加權指數（估計）。本頁未做歷史回測，只描述當日數字與變化。</li>
+<li>資金流向：三大法人買賣超用證交所「三大法人買賣超日報」與櫃買中心「三大法人買賣明細」的買賣超股數乘以當日收盤價估算，不是實際成交金額；成交比重用每日收盤行情的成交金額計算。</li>
 <li>資料期間：上市 {dd(R["first_tw"]):%Y/%m/%d} 起 {R["ndays_tw"]} 個交易日、上櫃 {dd(R["first_tp"]):%Y/%m/%d} 起 {R["ndays_tp"]} 個交易日，至 {D:%Y/%m/%d}，全部數字以程式計算。</li>
 </ul>
 <ol class="sources">
@@ -178,7 +166,6 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <script>
 (function(){{
 document.querySelectorAll('.tbl-wrap table').forEach(function(t){{var h=Array.prototype.map.call(t.querySelectorAll('thead th'),function(th){{return th.textContent.trim();}});t.querySelectorAll('tbody tr').forEach(function(tr){{Array.prototype.forEach.call(tr.children,function(td,i){{if(h[i])td.setAttribute('data-label',h[i]);}});}});}});
-document.querySelectorAll('.mabtn button').forEach(function(b){{b.addEventListener('click',function(){{var m=b.dataset.ma;document.querySelectorAll('.mabtn button').forEach(function(x){{x.setAttribute('aria-pressed',x.dataset.ma===m?'true':'false');}});document.querySelectorAll('.tchart,.tleg').forEach(function(x){{x.hidden=x.dataset.ma!==m;}});}});}});
 var root=document.documentElement;var buttons=Array.prototype.slice.call(document.querySelectorAll('.sizer button'));
 function apply(s){{root.style.setProperty('--scale',s);buttons.forEach(function(b){{b.setAttribute('aria-pressed',b.dataset.scale===String(s)?'true':'false');}});}}
 var saved=null;try{{saved=localStorage.getItem('tw-breadth-scale');}}catch(e){{}}
