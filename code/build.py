@@ -4,6 +4,8 @@ import sys, os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); f
 from tsmc_section import tsmc_section
 R = json.load(open(os.path.join(os.environ["RPT"],"result.json")))
 T = json.load(open(os.path.join(os.environ["RPT"],"takeaways.json")))
+_kp = os.path.join(os.environ["RPT"], "kline.json")
+K = json.load(open(_kp)) if os.path.exists(_kp) else None
 MAS = ["5", "10", "20", "60", "120", "240"]
 WD = "一二三四五六日"
 def dd(s): return datetime.date(int(s[:4]), int(s[4:6]), int(s[6:]))
@@ -77,12 +79,39 @@ def dev_bars(obj):
 
 def count_above(obj): return sum(1 for n in MAS if obj[n] and obj[n]["above"])
 
-def index_card(name, o):
+def kbar(b, unit, label):
+    """本週／本月 K 棒：開高低收、漲跌、收盤在區間位置，以及 5／10／20 週（月）線位置。"""
+    rng = b["h"] - b["l"] or 1
+    lo = min(b["o"], b["c"]); hi = max(b["o"], b["c"])
+    body_l = (lo - b["l"]) / rng * 100; body_w = max((hi - lo) / rng * 100, 0.8)
+    tone = "red" if b["c"] >= b["o"] else "green"
+    span = md(b["from"]) if b["from"] == b["to"] else f'{md(b["from"])}–{md(b["to"])}'
+    chg = "" if b["chg"] is None else f'<small class="{cls(b["chg"])}">{b["chg"]:+,.2f}（{b["pct"]:+.2f}%）</small>'
+    pos = "—" if b["pos"] is None else f'{b["pos"]:.1f}%'
+    rows = []
+    for n in ("5", "10", "20"):
+        m = b["ma"][n]
+        if m is None:
+            rows.append(f'<tr><td>{n} {unit}線</td><td class="r num">—</td><td class="r num">—</td><td class="r">資料不足</td></tr>'); continue
+        chip = '<span class="chip raise">線上</span>' if m["above"] else '<span class="chip cut">線下</span>'
+        rows.append(f'<tr><td>{n} {unit}線</td><td class="r num">{f2(m["ma"])}</td><td class="r num {cls(m["dev"])}">{fp(m["dev"])}</td><td class="r">{chip}</td></tr>')
+    return f'''<div class="kb"><div class="kb-head"><span>{label}<small>（{span}，進行中）</small></span><span class="num">{f2(b["c"])} {chg}</span></div>
+<div class="kb-ohlc num"><span>開 {f2(b["o"])}</span><span>高 {f2(b["h"])}</span><span>低 {f2(b["l"])}</span><span>收 {f2(b["c"])}</span></div>
+<div class="kb-range" role="img" aria-label="{label}收盤位於本{unit}高低區間的 {pos}"><span class="kb-wick"></span><span class="kb-body {tone}" style="left:{body_l:.2f}%;width:{body_w:.2f}%"></span><span class="kb-close" style="left:{(b["pos"] or 0):.2f}%"></span></div>
+<div class="kb-axis num"><span>低 {f2(b["l"])}</span><span>收盤位於區間 <strong>{pos}</strong></span><span>高 {f2(b["h"])}</span></div>
+<div class="tbl-wrap"><table><thead><tr><th>{label}</th><th class="r">均線值</th><th class="r">收盤與均線乖離</th><th class="r">位置</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></div>'''
+
+def kline_block(key):
+    if not K or key not in K: return ""
+    k = K[key]
+    return f'<h4 class="kh">週K・月K 目前位置</h4><div class="kbs">{kbar(k["week"], "週", "本週K")}{kbar(k["month"], "月", "本月K")}</div>'
+
+def index_card(name, o, key=None):
     chg = o["close"] - o["prev"]; pct = chg / o["prev"] * 100
     return f'''<article class="card"><div class="card-head"><span class="co">{name}</span><span class="tp num">{f2(o["close"])} <small class="{cls(chg)}">{chg:+,.2f}（{pct:+.2f}%）</small></span></div>
 <div class="firm">站上 <strong class="num">{count_above(o)}</strong>／6 條均線</div>
 {dev_bars(o)}
-{ma_table(o, name)}</article>'''
+{ma_table(o, name)}{kline_block(key)}</article>'''
 
 def king_card(title, k):
     chg = k["close"] - k["prev"]; pct = chg / k["prev"] * 100
@@ -135,7 +164,7 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 {flows_section()}
 
 <section aria-labelledby="s-ix"><h2 id="s-ix">大盤指數 <span class="tag">加權指數・櫃買指數</span></h2>
-<div class="cards">{index_card("發行量加權股價指數", R["taiex"])}{index_card("櫃買指數", R["otc"])}</div>
+<div class="cards">{index_card("發行量加權股價指數", R["taiex"], "taiex")}{index_card("櫃買指數", R["otc"], "otc")}</div>
 </section>
 
 {tsmc_section(dev_bars, ma_table, count_above)}
@@ -148,6 +177,7 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <section aria-labelledby="s-m"><h2 id="s-m">計算方式與資料來源</h2>
 <ul class="plain">
 <li>均線：收盤價簡單移動平均（未還原除權息）；收盤價高於均線才算「線上」，等於均線算線下。當日無成交的個股沿用前一筆收盤價。</li>
+<li>週K、月K：以加權指數、櫃買指數每日開高低收合成，一週（週一至週五）或一個月為一根；本週、本月尚未結束，標示「進行中」。開盤＝期間第一個交易日開盤，最高、最低＝期間內最高、最低，收盤＝最新收盤；漲跌與前一根週K、月K收盤比較。「收盤位於區間」＝（收盤－期間最低）÷（期間最高－期間最低）。5／10／20 週線、月線＝最近 5／10／20 根週K、月K收盤（含本週、本月）的簡單平均。</li>
 <li>個股範圍：證券代號為 4 碼數字且不以 0 開頭的股票（含 KY 股），並排除名稱含「-DR」的臺灣存託憑證；等於排除 ETF（00 開頭）、ETN、特別股、受益證券、權證與存託憑證。</li>
 <li>資金流向：三大法人買賣超用證交所「三大法人買賣超日報」與櫃買中心「三大法人買賣明細」的買賣超股數乘以當日收盤價估算，不是實際成交金額；成交比重用每日收盤行情的成交金額計算。</li>
 <li>資料期間：上市 {dd(R["first_tw"]):%Y/%m/%d} 起 {R["ndays_tw"]} 個交易日、上櫃 {dd(R["first_tp"]):%Y/%m/%d} 起 {R["ndays_tp"]} 個交易日，至 {D:%Y/%m/%d}，全部數字以程式計算。</li>
@@ -156,6 +186,7 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <li><a href="https://www.twse.com.tw/zh/trading/historical/mi-index.html">臺灣證券交易所｜每日收盤行情（全部，不含權證、牛熊證）</a>，含發行量加權股價指數</li>
 <li><a href="https://www.tpex.org.tw/zh-tw/mainboard/trading/info/pricing.html">證券櫃檯買賣中心｜上櫃股票每日收盤行情</a></li>
 <li><a href="https://www.tpex.org.tw/zh-tw/indices/info/history.html">證券櫃檯買賣中心｜櫃買指數歷史資料</a></li>
+<li><a href="https://www.twse.com.tw/zh/indices/taiex/mi-5min-hist.html">臺灣證券交易所｜發行量加權股價指數歷史資料（開高低收）</a></li>
 <li><a href="https://www.twse.com.tw/zh/trading/foreign/t86.html">臺灣證券交易所｜三大法人買賣超日報</a>、<a href="https://www.tpex.org.tw/zh-tw/mainboard/trading/major-institutional/detail/day.html">證券櫃檯買賣中心｜三大法人買賣明細</a></li>
 <li><a href="https://www.twse.com.tw/zh/trading/historical/stock-day.html">臺灣證券交易所｜個股日成交資訊（2330 台積電）</a></li>
 <li><a href="https://ic.tpex.org.tw/">證券櫃檯買賣中心｜產業價值鏈資訊平台</a>（次產業分類）；產業別取自證交所、櫃買中心公開資料平台的上市、上櫃公司基本資料</li>

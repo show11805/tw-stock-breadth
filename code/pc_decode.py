@@ -20,3 +20,7 @@ for d, o in P["t86"].items():
     rows = [[c, "", "", "", a, "", "", b, "", "", e, f] + [""] * 6 + [g] for c, a, b, e, f, g in o.get("rows", [])]
     json.dump({"stat": o["stat"], "data": rows}, open(f"{out}/T86_{d}.json", "w"), ensure_ascii=False)
     print("法人", d, o["stat"], len(rows), "檔")
+for m, rows in P.get("ix", {}).items():
+    if rows:
+        json.dump({"data": rows}, open(f"{out}/IDX_{m}.json", "w"), ensure_ascii=False)
+        print("指數開高低收", m, len(rows), "日")

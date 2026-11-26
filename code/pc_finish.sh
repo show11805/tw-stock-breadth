@@ -20,5 +20,7 @@ case $rc in
   6) echo "RESULT=FAIL:上市歷史快取仍有缺日"; exit 0;;
   *) echo "RESULT=FAIL:上市資料計算失敗"; exit 0;;
 esac
+python3 code/index_kline.py $W data/index_ohlc.json $L || { echo "RESULT=FAIL:指數週K月K資料取得失敗"; exit 0; }
+git add data/index_ohlc.json && git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit -qm "更新指數開高低收 $END" && (git push -q origin main || (git pull -q --rebase origin main && git push -q origin main)) >/dev/null 2>&1
 python3 code/adapt.py $W && RPT=$W python3 code/build.py && python3 code/validate.py $W | tee $W/validate.log
 if grep -q "ALL OK" $W/validate.log; then echo "RESULT=OK"; else echo "RESULT=FAIL:網頁檢查未通過"; fi

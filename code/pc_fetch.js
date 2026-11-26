@@ -25,6 +25,13 @@ window.pcFetch = async function (miDates, t86Dates) {
     P.t86[d] = o; st.push(d + ' 法人：' + j.stat + ' 列數 ' + o.rows.length);
     await sleep(3500);
   }
+  P.ix = {};
+  for (const d of [miDates[miDates.length - 1]]) {
+    const m = d.slice(0, 6);
+    const j = await get(`/rwd/zh/TAIEX/MI_5MINS_HIST?date=${m}01&response=json`);
+    P.ix[m] = j && j.stat === 'OK' ? j.data : [];
+    st.push(m + ' 指數開高低收：' + (P.ix[m].length ? 'OK 列數 ' + P.ix[m].length : '失敗'));
+  }
   const gz = await new Response(new Blob([JSON.stringify(P)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
   let b = ''; const u8 = new Uint8Array(gz); for (let i = 0; i < u8.length; i += 8192) b += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
   const MAP = '!#$%&*-.:;';  // 數字 0~9 換成符號，避免工具把長串數字遮蔽
