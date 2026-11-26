@@ -124,7 +124,7 @@ top5 = "".join(f'<tr><td>{i+1}. {html.escape(nm)} {c}</td><td>{mk}</td><td class
 take = "".join(f"<li><div>{t}</div></li>" for t in T["points"])
 
 page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>台股均線多空廣度 {D.month:02d}/{D.day:02d}</title>
+<title>台股均線多空廣度與資金流向 {D.month:02d}/{D.day:02d}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700;900&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>{CSS}</style></head><body>
