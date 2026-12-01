@@ -53,6 +53,16 @@ pts.append(f"<strong>上市多空廣度屬於「{zone(tw['now']['20']['pct'])}�
 t0, t1 = tw["trend"]["240"][0], tw["trend"]["240"][-1]; p0, p1 = tw["trend"]["20"][0], tw["trend"]["20"][-1]
 pts.append(f"<strong>近 20 個交易日的變化：</strong>上市 240 日線之上比例由 {md(tw['trendDates'][0])} 的 {t0:.1f}% 變為 {t1:.1f}%（{sg(t1-t0,1)} 個百分點），20 日線之上由 {p0:.1f}% 變為 {p1:.1f}%（{sg(p1-p0,1)} 個百分點）；上櫃 240 日線之上由 {tp['trend']['240'][0]:.1f}% 變為 {tp['trend']['240'][-1]:.1f}%。")
 pts.append(f"<strong>大盤與均線的距離：</strong>加權指數與 240 日線乖離 {sg(ti['240']['dev'])}%、與 20 日線乖離 {sg(ti['20']['dev'])}%；櫃買指數與 240 日線乖離 {sg(ot['240']['dev'])}%、與 20 日線乖離 {sg(ot['20']['dev'])}%。")
+# 季線（60 日線）乖離警示：加權指數收盤與 60 日線乖離 ≤ -17% 時列為第一個重點
+QALERT = -17.0
+qd = ti["60"]["dev"] if ti.get("60") else None
+alert = None
+if qd is not None:
+    if qd <= QALERT:
+        alert = f"加權指數季線乖離 {sg(qd)}%，已達 {QALERT:.0f}% 警示門檻，留意國安基金是否進場"
+        pts.insert(0, f"<strong>⚠ 季線乖離警示：</strong>加權指數收 {ti['close']:,.2f} 點，季線（60 日線）{ti['60']['ma']:,.2f} 點，乖離 {sg(qd)}%，已達 {QALERT:.0f}% 警示門檻；過去大盤急跌、乖離擴大時曾有國安基金進場護盤，可留意相關消息。")
+    else:
+        pts.append(f"<strong>加權指數季線乖離：</strong>{sg(qd)}%（季線 {ti['60']['ma']:,.2f} 點），未達 {QALERT:.0f}% 警示門檻；跌到約 {ti['60']['ma']*(1+QALERT/100):,.0f} 點才會觸發。")
 k1, k2 = allk[0], allk[1]
 def kp(k):
     ch = k["close"] - k["prev"]
@@ -78,5 +88,5 @@ elif p20 < 90:
 else:
     call = "判讀：站上 20 日線的比例超過 90%，屬於極端偏強區，短線過熱的機率提高。"
 call += "本頁僅為統計，不構成投資建議。"
-json.dump({"lead": lead, "points": pts, "callout": call}, open(f"{W}/takeaways.json", "w"), ensure_ascii=False)
+json.dump({"lead": lead, "points": pts, "callout": call, "qdev": qd, "alert": alert}, open(f"{W}/takeaways.json", "w"), ensure_ascii=False)
 print("adapt OK", R["date"], len(pts))

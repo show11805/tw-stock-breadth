@@ -149,3 +149,11 @@ tr:last-child td{border-bottom:0}
 .kb-close{position:absolute;top:-2px;bottom:-2px;width:3px;margin-left:-1.5px;background:var(--accent);border-radius:2px}
 .kb-axis{display:flex;justify-content:space-between;flex-wrap:wrap;gap:.2rem .6rem;font-size:.8rem;color:var(--muted)}
 .kb-axis strong{color:var(--accent)}
+
+.qbox{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:.6rem .8rem;display:flex;flex-direction:column;gap:.2rem}
+.qbox.on{border-color:var(--hot);border-left-color:var(--hot);background:color-mix(in srgb,var(--hot) 14%,transparent)}
+.qhead{display:flex;justify-content:space-between;flex-wrap:wrap;gap:.3rem;font-weight:700}
+.qv{font-size:1.2rem}
+.qsub{font-size:.88rem;color:var(--muted)}
+.qbox.on .qsub{color:var(--ink)}
+.qalert{border:2px solid var(--hot);background:color-mix(in srgb,var(--hot) 14%,transparent);border-radius:8px;padding:.8rem 1rem;font-weight:700}
