@@ -1,6 +1,6 @@
 import os
 import json
-T=json.load(open(os.path.join(os.environ["RPT"],"tsmc.json")))
+T=json.load(open(os.path.join(os.environ["RPT"],"tsmc.json"), encoding="utf-8"))
 def md(s): return f"{int(s[4:6])}/{int(s[6:])}"
 def ymd(s): return f"{s[:4]}/{int(s[4:6])}/{int(s[6:])}"
 def cls(x): return "up" if x>0 else ("down" if x<0 else "")

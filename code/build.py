@@ -2,10 +2,10 @@ import os
 import json, datetime, html
 import sys, os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from flows_section import section as flows_section
 from tsmc_section import tsmc_section
-R = json.load(open(os.path.join(os.environ["RPT"],"result.json")))
-T = json.load(open(os.path.join(os.environ["RPT"],"takeaways.json")))
+R = json.load(open(os.path.join(os.environ["RPT"],"result.json"), encoding="utf-8"))
+T = json.load(open(os.path.join(os.environ["RPT"],"takeaways.json"), encoding="utf-8"))
 _kp = os.path.join(os.environ["RPT"], "kline.json")
-K = json.load(open(_kp)) if os.path.exists(_kp) else None
+K = json.load(open(_kp, encoding="utf-8")) if os.path.exists(_kp) else None
 MAS = ["5", "10", "20", "60", "120", "240"]
 WD = "一二三四五六日"
 def dd(s): return datetime.date(int(s[:4]), int(s[4:6]), int(s[6:]))
@@ -15,7 +15,7 @@ def fp(x): return f"{x:+.2f}%"
 def cls(x): return "up" if x > 0 else ("down" if x < 0 else "")
 def md(s): return f"{int(s[4:6])}/{int(s[6:])}"
 
-CSS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"base.css")).read()
+CSS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"base.css"), encoding="utf-8").read()
 
 def breadth_bars():
     out = []
@@ -106,33 +106,80 @@ def kline_block(key):
     k = K[key]
     return f'<h4 class="kh">週K・月K 目前位置</h4><div class="kbs">{kbar(k["week"], "週", "本週K")}{kbar(k["month"], "月", "本月K")}</div>'
 
+QWARN = -10.0
 QALERT = -17.0
 def qline_box(o):
     m = o.get("60")
     if not m: return ""
-    d = m["dev"]; trig = d <= QALERT; th = m["ma"] * (1 + QALERT / 100)
-    msg = (f'<strong>⚠ 已達警示門檻</strong>：乖離 {d:+.2f}% ≤ {QALERT:.0f}%，留意國安基金是否進場' if trig
-           else f'未達警示門檻（{QALERT:.0f}%）；指數跌到約 <span class="num">{th:,.0f}</span> 點才會觸發')
-    return f'''<div class="qbox{' on' if trig else ''}"><div class="qhead"><span>季線乖離率（60 日線）</span><span class="num qv {cls(d)}">{d:+.2f}%</span></div>
+    d = m["dev"]; trig = d <= QALERT; warn = (not trig) and (d <= QWARN)
+    th_w = m["ma"] * (1 + QWARN / 100); th_a = m["ma"] * (1 + QALERT / 100)
+    if trig:
+        msg = f'<strong>⚠ 已達極端門檻</strong>：乖離 {d:+.2f}% ≤ {QALERT:.0f}%，留意國安基金是否進場'
+        box_cls = " on"
+    elif warn:
+        msg = f'<strong>⚠ 已進入 {QWARN:.0f}% 警戒區</strong>；跌到約 <span class="num">{th_a:,.0f}</span> 點觸發 {QALERT:.0f}% 極端門檻'
+        box_cls = " warn"
+    else:
+        msg = f'未達 {QWARN:.0f}% 警戒／{QALERT:.0f}% 極端門檻（觸及約 <span class="num">{th_w:,.0f}</span>／<span class="num">{th_a:,.0f}</span> 點）'
+        box_cls = ""
+    return f'''<div class="qbox{box_cls}"><div class="qhead"><span>季線乖離率（60 日線）</span><span class="num qv {cls(d)}">{d:+.2f}%</span></div>
 <div class="qsub">季線 <span class="num">{f2(m["ma"])}</span> 點・{msg}</div></div>'''
+
+def fut_strip():
+    ex = R.get("extra") or {}
+    fut = ex.get("futures"); ng = ex.get("night")
+    parts = []
+    if fut and fut.get("foreign_oi") is not None:
+        tr = f'／投信 {fut["trust_oi"]:+,}' if fut.get("trust_oi") is not None else ""
+        de = f'／自營 {fut["dealer_oi"]:+,}' if fut.get("dealer_oi") is not None else ""
+        tot = f'・合計 {fut["total_oi"]:+,} 口' if fut.get("total_oi") is not None else ""
+        parts.append(f'<span>外資台指期淨未平倉 <strong class="num {cls(fut["foreign_oi"])}">{fut["foreign_oi"]:+,} 口</strong>（{fut["date"][4:6]}/{fut["date"][6:]}{tr}{de}{tot}）</span>')
+    if ng and ng.get("change") is not None:
+        pct = f', {html.escape(ng["pct"])}' if ng.get("pct") else ""
+        nd = ng.get("date") or ""
+        nd_s = f'{nd[4:6]}/{nd[6:]} ' if len(nd) == 8 else ""
+        parts.append(f'<span>{nd_s}台指夜盤 <strong class="num {cls(ng["change"])}">{ng["last"]:,.0f}（{ng["change"]:+,.0f}{pct}）</strong></span>')
+    return f'<div class="fut-strip">{"".join(parts)}</div>' if parts else ""
+
+def ew_strip():
+    ew = R.get("ew") or {}
+    tw_ew, tp_ew = ew.get("tw"), ew.get("tp")
+    if not (tw_ew and tp_ew): return ""
+    ti_pct = (R["taiex"]["close"] / R["taiex"]["prev"] - 1) * 100
+    ot_pct = (R["otc"]["close"] / R["otc"]["prev"] - 1) * 100
+    return (f'<div class="strip"><span>等權重當日漲跌：上市 <strong class="num {cls(tw_ew["chg"])}">{tw_ew["chg"]:+.2f}%</strong>'
+            f'（加權 {ti_pct:+.2f}%・漲 {tw_ew["up"]}/跌 {tw_ew["dn"]}）</span>'
+            f'<span>上櫃 <strong class="num {cls(tp_ew["chg"])}">{tp_ew["chg"]:+.2f}%</strong>'
+            f'（櫃買 {ot_pct:+.2f}%・漲 {tp_ew["up"]}/跌 {tp_ew["dn"]}）</span></div>')
+
+def stock_badge(code):
+    ex = R.get("extra") or {}
+    c = str(code)
+    if c in set(ex.get("punish") or []): return ' <span class="bdg lock">處置</span>'
+    if c in set(ex.get("notice") or []): return ' <span class="bdg warn">注意</span>'
+    return ''
 
 def index_card(name, o, key=None):
     chg = o["close"] - o["prev"]; pct = chg / o["prev"] * 100
     return f'''<article class="card"><div class="card-head"><span class="co">{name}</span><span class="tp num">{f2(o["close"])} <small class="{cls(chg)}">{chg:+,.2f}（{pct:+.2f}%）</small></span></div>
 <div class="firm">站上 <strong class="num">{count_above(o)}</strong>／6 條均線</div>
 {qline_box(o) if key == "taiex" else ""}
+{fut_strip() if key == "taiex" else ""}
 {dev_bars(o)}
 {ma_table(o, name)}{kline_block(key)}</article>'''
 
 def king_card(title, k):
     chg = k["close"] - k["prev"]; pct = chg / k["prev"] * 100
-    return f'''<article class="card"><div class="card-head"><span class="co">{title}｜{html.escape(k["name"])}<span class="num">{k["code"]}</span></span><span class="tp num">{k["close"]:,.0f} 元 <small class="{cls(chg)}">{chg:+,.0f}（{pct:+.2f}%）</small></span></div>
+    return f'''<article class="card"><div class="card-head"><span class="co">{title}｜{html.escape(k["name"])}<span class="num">{k["code"]}</span>{stock_badge(k["code"])}</span><span class="tp num">{k["close"]:,.0f} 元 <small class="{cls(chg)}">{chg:+,.0f}（{pct:+.2f}%）</small></span></div>
 <div class="firm"><span class="chip keep">{k["mkt"]}</span>站上 <strong class="num">{count_above(k)}</strong>／6 條均線</div>
 {dev_bars(k)}
 {ma_table(k, k["name"])}</article>'''
 
-top5 = "".join(f'<tr><td>{i+1}. {html.escape(nm)} {c}</td><td>{mk}</td><td class="r num">{p:,.0f}</td></tr>' for i, (p, c, nm, mk) in enumerate(R["top5"]))
+top5 = "".join(f'<tr><td>{i+1}. {html.escape(nm)} {c}{stock_badge(c)}</td><td>{mk}</td><td class="r num">{p:,.0f}</td></tr>' for i, (p, c, nm, mk) in enumerate(R["top5"]))
 take = "".join(f"<li><div>{t}</div></li>" for t in T["points"])
+rg = T.get("regime") or {}
+reg_html = f'<div class="regime-row"><span class="regime {rg.get("kind","")}">體制：{html.escape(rg.get("label",""))}</span><span class="regime-d">{html.escape(rg.get("desc",""))}</span></div>' if rg.get("label") else ""
+al_cls = " warn" if T.get("alert_level") == "warn" else ""
 
 page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>台股均線多空廣度與資金流向 {D.month:02d}/{D.day:02d}</title>
@@ -147,8 +194,9 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 </header>
 
 <section aria-labelledby="s-key"><h2 id="s-key">重點結論</h2>
+{reg_html}
 <p class="lead">{T["lead"]}</p>
-{('<p class="qalert">⚠ ' + T["alert"] + '</p>') if T.get("alert") else ''}
+{('<p class="qalert' + al_cls + '">⚠ ' + T["alert"] + '</p>') if T.get("alert") else ''}
 <ol class="takeaways">{take}</ol>
 <p class="callout">{T["callout"]}</p></section>
 
@@ -158,6 +206,7 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <div class="stat"><span class="k">上櫃 20 日線之上</span><span class="v">{R["tp"]["20"]["pct"]:.1f}%</span><span class="d num">{R["tp"]["20"]["above"]:,}／{R["tp"]["20"]["total"]:,} 檔</span></div>
 <div class="stat"><span class="k">上市／上櫃 240 日線之上</span><span class="v">{R["tw"]["240"]["pct"]:.1f}%／{R["tp"]["240"]["pct"]:.1f}%</span><span class="d">年線多空分界</span></div>
 </div>
+{ew_strip()}
 <div class="bars"><h3>各均線之上的家數比例（%）</h3>
 <div class="legend"><span><i class="sw tw"></i>上市</span><span><i class="sw tp"></i>上櫃</span><span><i class="sw half"></i>50% 參考線</span></div>
 {breadth_bars()}
@@ -189,7 +238,8 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <section aria-labelledby="s-m"><h2 id="s-m">計算方式與資料來源</h2>
 <ul class="plain">
 <li>均線：收盤價簡單移動平均（未還原除權息）；收盤價高於均線才算「線上」，等於均線算線下。當日無成交的個股沿用前一筆收盤價。</li>
-<li>季線乖離率：（加權指數收盤 − 60 日線）÷ 60 日線；乖離率小於或等於 -17% 時，於重點結論與大盤指數區顯示警示（自訂門檻，提醒留意國安基金是否進場，非官方訊號）。</li>
+<li>季線乖離率：（加權指數收盤 − 60 日線）÷ 60 日線；採兩段式提醒：乖離 ≤ -10% 顯示第一階修正警戒、≤ -17% 顯示極端門檻警示（自訂門檻，提醒留意國安基金動向，非官方訊號）。</li>
+<li>等權重當日漲跌：排除 ETF／DR 與缺值股後，計算上市、上櫃普通股當日漲跌幅之簡單算術平均，便於對照加權指數是否受權值股單獨拉抬。</li>
 <li>週K、月K：以加權指數、櫃買指數每日開高低收合成，一週（週一至週五）或一個月為一根；本週、本月尚未結束，標示「進行中」。開盤＝期間第一個交易日開盤，最高、最低＝期間內最高、最低，收盤＝最新收盤；漲跌與前一根週K、月K收盤比較。「收盤位於區間」＝（收盤－期間最低）÷（期間最高－期間最低）。5／10／20 週線、月線＝最近 5／10／20 根週K、月K收盤（含本週、本月）的簡單平均。</li>
 <li>個股範圍：證券代號為 4 碼數字且不以 0 開頭的股票（含 KY 股），並排除名稱含「-DR」的臺灣存託憑證；等於排除 ETF（00 開頭）、ETN、特別股、受益證券、權證與存託憑證。</li>
 <li>資金流向：三大法人買賣超用證交所「三大法人買賣超日報」與櫃買中心「三大法人買賣明細」的買賣超股數乘以當日收盤價估算，不是實際成交金額；成交比重用每日收盤行情的成交金額計算。</li>
@@ -203,6 +253,7 @@ page = f'''<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta
 <li><a href="https://www.twse.com.tw/zh/trading/foreign/t86.html">臺灣證券交易所｜三大法人買賣超日報</a>、<a href="https://www.tpex.org.tw/zh-tw/mainboard/trading/major-institutional/detail/day.html">證券櫃檯買賣中心｜三大法人買賣明細</a></li>
 <li><a href="https://www.twse.com.tw/zh/trading/historical/stock-day.html">臺灣證券交易所｜個股日成交資訊（2330 台積電）</a></li>
 <li><a href="https://ic.tpex.org.tw/">證券櫃檯買賣中心｜產業價值鏈資訊平台</a>（次產業分類）；產業別取自證交所、櫃買中心公開資料平台的上市、上櫃公司基本資料</li>
+<li><a href="https://openapi.taifex.com.tw/">臺灣期貨交易所 OpenAPI</a>（三大法人臺股期貨未平倉）與證交所／櫃買中心注意與處置有價證券公告</li>
 </ol>
 </section>
 <p class="foot">本頁為統計整理，不構成投資建議。資料截至 {D:%Y/%m/%d} 收盤。</p>
@@ -217,5 +268,5 @@ if(saved&&buttons.some(function(b){{return b.dataset.scale===saved;}}))apply(sav
 buttons.forEach(function(b){{b.addEventListener('click',function(){{apply(b.dataset.scale);try{{localStorage.setItem('tw-breadth-scale',b.dataset.scale);}}catch(e){{}}}});}});
 }})();
 </script></body></html>'''
-open(os.path.join(os.environ["RPT"],"index.html"), "w").write(page)
+open(os.path.join(os.environ["RPT"],"index.html"), "w", encoding="utf-8").write(page)
 print("ok", len(page))

@@ -149,6 +149,24 @@ def series(c):
 
 tp = breadth(days)
 last = days[-1]
+prev_day = days[-2] if len(days) >= 2 else None
+tp_ew = None
+if prev_day:
+    ew_chgs = []
+    up_c = dn_c = fl_c = 0
+    for c, p1 in last["px"].items():
+        p0 = prev_day["px"].get(c)
+        if p1 and p0 and p0 > 0:
+            pct = (p1 / p0 - 1) * 100
+            ew_chgs.append(pct)
+            if pct > 0:
+                up_c += 1
+            elif pct < 0:
+                dn_c += 1
+            else:
+                fl_c += 1
+    if ew_chgs:
+        tp_ew = {"chg": round(sum(ew_chgs) / len(ew_chgs), 2), "up": up_c, "dn": dn_c, "flat": fl_c, "n": len(ew_chgs)}
 top = sorted(((v, c) for c, v in last["px"].items() if v), reverse=True)[:6]
 tp_top = [dict(stat(series(c)), code=c, name=last["nm"][c], mkt="上櫃") for v, c in top]
 
@@ -207,7 +225,7 @@ for r in q["tables"][0]["data"]:
     if c in tpr: tpr[c]["net"] = [num(r[10]) or 0, num(r[13]) or 0, num(r[22]) or 0, num(r[23]) or 0]
 json.dump(tpr, open(f"{W}/tp_recent.json", "w"), ensure_ascii=False)
 
-res = dict(end=END, tp=tp, tp_top=tp_top, otc=otc_s, otc_hist_first=otc[0][0], weight=weight,
+res = dict(end=END, tp=tp, tp_ew=tp_ew, tp_top=tp_top, otc=otc_s, otc_hist_first=otc[0][0], weight=weight,
            tp_dates=[x["date"] for x in days])
 json.dump(res, open(f"{W}/shell_result.json", "w"), ensure_ascii=False)
 print("OK", tp["now"]["20"], otc_s["close"], weight)

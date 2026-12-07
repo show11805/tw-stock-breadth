@@ -3,7 +3,8 @@
 用法：python3 validate.py 工作資料夾 ；全部通過印出 ALL OK，否則以結束碼 1 離開。"""
 import sys, json, os
 W = sys.argv[1]
-R = json.load(open(f"{W}/result.json")); F = json.load(open(f"{W}/flows.json")); T = json.load(open(f"{W}/tsmc.json"))
+R = json.load(open(f"{W}/result.json", encoding="utf-8")); F = json.load(open(f"{W}/flows.json", encoding="utf-8")); T = json.load(open(f"{W}/tsmc.json", encoding="utf-8"))
+TK = json.load(open(f"{W}/takeaways.json", encoding="utf-8"))
 err = []
 if not (900 <= R["tw_n"] <= 1300): err.append(f"上市檔數異常 {R['tw_n']}")
 if not (700 <= R["tp_n"] <= 1100): err.append(f"上櫃檔數異常 {R['tp_n']}")
@@ -18,6 +19,7 @@ if len(F["ind"]) < 30: err.append("產業數不足")
 if F["M0"] <= 0: err.append("全市場成交金額為零")
 html = open(f"{W}/index.html", encoding="utf-8").read()
 if "NaN" in html or "None" in html or "undefined" in html: err.append("頁面出現 NaN／None／undefined")
+if not (TK.get("regime") or {}).get("label"): err.append("缺少市場體制標籤")
 try:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
