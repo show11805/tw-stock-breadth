@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -207,6 +208,45 @@ class TestBreadthUpgrades(unittest.TestCase):
             with open(f"{tmp}/index.html", encoding="utf-8") as f:
                 html_txt = f.read()
             self.assertIn("已達極端門檻", html_txt)
+
+    def test_sync_from_inbox_pending_and_prune(self):
+        import sync_from_inbox  # noqa: E402
+        import cache_io  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as tmp:
+            inbox_dir = os.path.join(tmp, "inbox")
+            os.makedirs(inbox_dir, exist_ok=True)
+            for d in ("20261120", "20261121", "20261124", "20261125", "20261126", "20261127", "20261130", "20261203", "20261204"):
+                with open(os.path.join(inbox_dir, f"twse_{d}.txt"), "w", encoding="utf-8") as f:
+                    f.write("dummy")
+            cache_path = os.path.join(tmp, "twse_cache.txt")
+            days = {d: {"2330": [1000.0, 100.0]} for d in ("20261120", "20261121", "20261124", "20261125", "20261126", "20261127", "20261130", "20261203")}
+            taiex = {d: 23000.0 for d in days}
+            t86 = {d: {"2330": [100.0, 10.0, 0.0, 110.0]} for d in days}
+            cache_io.save(cache_path, days, taiex, {"2330": "台積電"}, {}, t86)
+
+            pending = sync_from_inbox.find_pending_dates(inbox_dir, cache_path)
+            self.assertEqual(pending, ["20261204"])
+
+            removed = sync_from_inbox.prune_old_inbox(inbox_dir, keep=7)
+            self.assertEqual(len(removed), 2)
+            remaining = sorted(os.listdir(inbox_dir))
+            self.assertEqual(len(remaining), 7)
+            self.assertIn("twse_20261204.txt", remaining)
+            self.assertNotIn("twse_20261120.txt", remaining)
+
+    def test_security_no_secrets_before_public(self):
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        secret_pat = re.compile(r"(AIza[0-9A-Za-z\-_]{20,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|sk-ant-[0-9A-Za-z\-_]+)")
+        for dirpath, dirnames, filenames in os.walk(root_dir):
+            dirnames[:] = [d for d in dirnames if d not in (".git", "__pycache__")]
+            for fn in filenames:
+                if fn.endswith((".py", ".yml", ".yaml", ".sh", ".js", ".md", ".css")):
+                    fp = os.path.join(dirpath, fn)
+                    if os.path.abspath(fp) == os.path.abspath(__file__):
+                        continue
+                    with open(fp, "r", encoding="utf-8", errors="ignore") as f:
+                        self.assertIsNone(secret_pat.search(f.read()), f"疑似敏感字串於 {fp}")
 
 
 if __name__ == "__main__":
