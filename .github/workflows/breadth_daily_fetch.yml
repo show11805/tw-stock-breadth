@@ -1,0 +1,170 @@
+name: Daily breadth source data
+on:
+  schedule:
+    - cron: '35 8 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Optional trading date YYYYMMDD (default: today in Taipei)'
+        required: false
+        type: string
+      dry_run:
+        description: 'Compare with the existing inbox file only, without saving'
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: write
+concurrency:
+  group: breadth-data-sync
+  cancel-in-progress: false
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - name: Fetch TPEx, TWSE closing data and institutional trades
+        env:
+          INPUT_DATE: ${{ inputs.date }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          END="${INPUT_DATE:-$(TZ=Asia/Taipei date +%Y%m%d)}"
+          echo "END=$END" >> "$GITHUB_ENV"
+          W="$RUNNER_TEMP/w"
+          mkdir -p "$W"
+          cat > "$W/fetch_twse.py" <<'PY'
+          # Same requests and same packing as code/pc_fetch.js (the computer version), done from GitHub.
+          import base64, gzip, json, sys, time
+          import requests
+          need_file, out_file, end = sys.argv[1], sys.argv[2], sys.argv[3]
+          need = json.load(open(need_file))
+          s = requests.Session()
+          s.headers['User-Agent'] = 'Mozilla/5.0 (compatible; breadth-daily)'
+          def get(path):
+              for _ in range(3):
+                  try:
+                      r = s.get('https://www.twse.com.tw' + path, timeout=(10, 40))
+                      if r.ok:
+                          return r.json()
+                  except Exception as error:
+                      print('  retry', path, type(error).__name__, flush=True)
+                  time.sleep(5)
+              return None
+          P = {'mi': {}, 't86': {}}
+          for d in need['mi']:
+              j = get(f'/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json')
+              if not j:
+                  P['mi'][d] = {'stat': 'FAIL'}
+                  print(d, 'closing: FAIL', flush=True)
+                  continue
+              o = {'stat': j.get('stat'), 'rows': [], 'tx': None}
+              for t in j.get('tables') or []:
+                  title = t.get('title') or ''
+                  if '每日收盤行情' in title:
+                      for r in t.get('data') or []:
+                          c = str(r[0]).strip()
+                          if len(c) == 4 and c.isdigit() and c[0] != '0':
+                              o['rows'].append([c, r[1], r[2], r[4], r[8], '-' if '-' in str(r[9]) else '+', r[10]])
+                  if '價格指數(臺灣證券交易所)' in title:
+                      for r in t.get('data') or []:
+                          if str(r[0]).strip() == '發行量加權股價指數':
+                              o['tx'] = r[1]
+              P['mi'][d] = o
+              print(d, 'closing:', o['stat'], len(o['rows']), 'rows', 'index' if o['tx'] else 'no index', flush=True)
+              time.sleep(3.5)
+          for d in need['t86']:
+              j = get(f'/rwd/zh/fund/T86?date={d}&selectType=ALLBUT0999&response=json')
+              if not j:
+                  P['t86'][d] = {'stat': 'FAIL'}
+                  print(d, 'institutional: FAIL', flush=True)
+                  continue
+              o = {'stat': j.get('stat'), 'rows': []}
+              for r in j.get('data') or []:
+                  c = str(r[0]).strip()
+                  if len(c) == 4 and c.isdigit() and c[0] != '0':
+                      o['rows'].append([c, r[4], r[7], r[10], r[11], r[18]])
+              P['t86'][d] = o
+              print(d, 'institutional:', o['stat'], len(o['rows']), 'rows', flush=True)
+              time.sleep(3.5)
+          P['ix'] = {}
+          m = need['mi'][-1][:6]
+          j = get(f'/rwd/zh/TAIEX/MI_5MINS_HIST?date={m}01&response=json')
+          P['ix'][m] = j['data'] if j and j.get('stat') == 'OK' else []
+          print(m, 'index OHLC rows:', len(P['ix'][m]), flush=True)
+          mi_end, t86_end = P['mi'].get(end, {}), P['t86'].get(end, {})
+          ready = (mi_end.get('stat') == 'OK' and len(mi_end.get('rows', [])) > 500 and mi_end.get('tx')
+                   and t86_end.get('stat') == 'OK' and len(t86_end.get('rows', [])) > 500 and P['ix'][m])
+          if not ready:
+              print('TWSE data for', end, 'is not complete yet', flush=True)
+              sys.exit(2)
+          raw = gzip.compress(json.dumps(P, ensure_ascii=False, separators=(',', ':')).encode('utf-8'), mtime=0)
+          text = base64.b64encode(raw).decode('ascii').translate(str.maketrans('0123456789', '!#$%&*-.:;'))
+          open(out_file, 'w').write(text)
+          print('packed length', len(text), flush=True)
+          PY
+          rc=0
+          PC=1 TPEXCACHE=data/tpex_cache.json.gz python3 code/shell_fetch.py "$END" "$W" || rc=$?
+          if [ "$rc" -eq 3 ]; then
+            echo "Market closed on $END; nothing to do."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "TPEx or open-data fetch failed"
+            exit 1
+          fi
+          python3 code/pc_need.py "$W" data/twse_cache.txt > "$W/need.json"
+          cat "$W/need.json"
+          OUT="inbox/twse_$END.txt"
+          if [ "$DRY_RUN" = "true" ]; then OUT="$W/test_$END.txt"; fi
+          ok=0
+          for i in $(seq 1 22); do
+            frc=0
+            python3 "$W/fetch_twse.py" "$W/need.json" "$OUT" "$END" || frc=$?
+            if [ "$frc" -eq 0 ]; then ok=1; break; fi
+            echo "Attempt $i: TWSE data not ready (code $frc); waiting 10 minutes"
+            sleep 600
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "TWSE closing or institutional data still unavailable"
+            exit 1
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            if [ -f "inbox/twse_$END.txt" ]; then
+              python3 code/pc_decode.py "$OUT" "$W/new"
+              python3 code/pc_decode.py "inbox/twse_$END.txt" "$W/old"
+              python3 - "$W/new" "$W/old" "$END" <<'PY'
+          import json, sys
+          new, old, end = sys.argv[1:4]
+          mi_same = json.load(open(f'{new}/MI_{end}.json')) == json.load(open(f'{old}/MI_{end}.json'))
+          print('closing data', 'identical' if mi_same else 'DIFFERENT')
+          a = {r[0]: r for r in json.load(open(f'{new}/T86_{end}.json'))['data']}
+          b = {r[0]: r for r in json.load(open(f'{old}/T86_{end}.json'))['data']}
+          changed = sum(1 for k in a if k in b and a[k] != b[k])
+          print('institutional rows', len(a), 'vs', len(b), '; rows revised by TWSE since the earlier fetch:', changed)
+          sys.exit(0 if mi_same and set(a) == set(b) and changed <= len(a) * 0.05 else 1)
+          PY
+            else
+              echo "No existing inbox file for $END to compare with"
+            fi
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+      - name: Update caches from the new data
+        if: env.SKIP != '1'
+        run: python -B code/sync_from_inbox.py --date "$END"
+      - name: Commit data
+        if: env.SKIP != '1'
+        run: |
+          git add data/ inbox/
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git -c user.name="breadth-bot" -c user.email= commit -m "chore(data): daily breadth source data $END [skip ci]"
+          for i in 1 2 3; do
+            git -c user.name="breadth-bot" -c user.email= pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 15
+          done
+          exit 1
